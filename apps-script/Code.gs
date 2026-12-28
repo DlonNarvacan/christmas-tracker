@@ -8,38 +8,41 @@
  *
  * Setup (once): see README.md → "Connect your Google Sheet".
  *   1. Paste this file into Extensions → Apps Script of your sheet.
- *   2. Run setup() once and copy the app key it prints.
+ *   2. Run setupChristmasApp() once and copy the app key it prints.
  *   3. Deploy → New deployment → Web app, Execute as: Me, Who has access: Anyone.
  *   4. Paste the Web app URL and the key into the app's Settings.
  *
  * "Anyone" means anyone who has the URL can reach this script — and every
  * request without the right key is refused before anything is read, so
  * keep the URL and key private, like a password.
+ *
+ * Every name here starts with "xt" (or is doGet/doPost), so this file can sit
+ * in the same Apps Script project as your other scripts without clashing.
  */
 
-const DATA_TAB = 'App Data';
-const CHUNK = 45000; // characters per cell (a cell holds up to 50,000)
+const XT_DATA_TAB = 'App Data';
+const XT_CHUNK = 45000; // characters per cell (a cell holds up to 50,000)
 
 // ---------------------------------------------------------------------------
 // Setup and entry points
 // ---------------------------------------------------------------------------
 
 /** Run this once from the editor. It creates the app key and shows it in the log. */
-function setup() {
+function setupChristmasApp() {
   const props = PropertiesService.getScriptProperties();
   let key = props.getProperty('APP_KEY');
   if (!key) {
     key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
     props.setProperty('APP_KEY', key);
   }
-  dataSheet_();
+  xtDataSheet_();
   Logger.log('Your app key (paste it into the app’s Settings):\n\n' + key + '\n');
 }
 
 /** Run this if the key ever leaks: makes a new one (re-enter it on each device). */
-function resetKey() {
+function resetChristmasAppKey() {
   PropertiesService.getScriptProperties().deleteProperty('APP_KEY');
-  setup();
+  setupChristmasApp();
 }
 
 function doGet() {
@@ -51,35 +54,35 @@ function doPost(e) {
   try {
     req = JSON.parse(e.postData.contents);
   } catch (err) {
-    return json_({ ok: false, error: 'Bad request.' });
+    return xtJson_({ ok: false, error: 'Bad request.' });
   }
   const key = PropertiesService.getScriptProperties().getProperty('APP_KEY');
-  if (!key) return json_({ ok: false, error: 'Run setup() in the script editor first.' });
-  if (!req || typeof req.key !== 'string' || req.key !== key) return json_({ ok: false, error: 'bad-key' });
+  if (!key) return xtJson_({ ok: false, error: 'Run setupChristmasApp() in the script editor first.' });
+  if (!req || typeof req.key !== 'string' || req.key !== key) return xtJson_({ ok: false, error: 'bad-key' });
 
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
     switch (req.action) {
       case 'load':
-        return json_({ ok: true, doc: readDoc_() });
+        return xtJson_({ ok: true, doc: xtReadDoc_() });
       case 'save':
-        return json_(save_(req.doc, req.baseVersion));
+        return xtJson_(xtSave_(req.doc, req.baseVersion));
       case 'import':
-        return json_(importTabs_());
+        return xtJson_(xtImportTabs_());
       case 'writeTab':
-        return json_({ ok: true, tab: writeTab_(String(req.year), req.data) });
+        return xtJson_({ ok: true, tab: xtWriteTab_(String(req.year), req.data) });
       default:
-        return json_({ ok: false, error: 'Unknown action.' });
+        return xtJson_({ ok: false, error: 'Unknown action.' });
     }
   } catch (err) {
-    return json_({ ok: false, error: String(err && err.message ? err.message : err) });
+    return xtJson_({ ok: false, error: String(err && err.message ? err.message : err) });
   } finally {
     lock.releaseLock();
   }
 }
 
-function json_(o) {
+function xtJson_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -88,11 +91,11 @@ function json_(o) {
 //   A1 = version, A2.. = the JSON in chunks.
 // ---------------------------------------------------------------------------
 
-function dataSheet_() {
+function xtDataSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(DATA_TAB);
+  let sh = ss.getSheetByName(XT_DATA_TAB);
   if (!sh) {
-    sh = ss.insertSheet(DATA_TAB, ss.getNumSheets());
+    sh = ss.insertSheet(XT_DATA_TAB, ss.getNumSheets());
     sh.getRange('A1').setValue(0);
     sh.getRange('B1').setValue('Data for the Christmas Tracker app. Please don’t edit this tab.');
     sh.hideSheet();
@@ -100,8 +103,8 @@ function dataSheet_() {
   return sh;
 }
 
-function readDoc_() {
-  const sh = dataSheet_();
+function xtReadDoc_() {
+  const sh = xtDataSheet_();
   const version = Number(sh.getRange('A1').getValue()) || 0;
   const last = sh.getLastRow();
   if (last < 2) return { version: version, years: {} };
@@ -113,12 +116,12 @@ function readDoc_() {
   return doc;
 }
 
-function writeDoc_(doc, version) {
-  const sh = dataSheet_();
+function xtWriteDoc_(doc, version) {
+  const sh = xtDataSheet_();
   doc.version = version;
   const text = JSON.stringify(doc);
   const chunks = [];
-  for (let i = 0; i < text.length; i += CHUNK) chunks.push([text.slice(i, i + CHUNK)]);
+  for (let i = 0; i < text.length; i += XT_CHUNK) chunks.push([text.slice(i, i + XT_CHUNK)]);
   if (!chunks.length) chunks.push(['']);
   const last = sh.getLastRow();
   if (last >= 2) sh.getRange(2, 1, last - 1, 1).clearContent();
@@ -129,13 +132,13 @@ function writeDoc_(doc, version) {
 }
 
 /** Saves only if nobody saved since the app last loaded; otherwise sends back the newer copy. */
-function save_(doc, baseVersion) {
+function xtSave_(doc, baseVersion) {
   if (!doc || typeof doc !== 'object' || !doc.years) return { ok: false, error: 'Nothing to save.' };
-  const current = readDoc_();
+  const current = xtReadDoc_();
   if (Number(baseVersion) !== current.version) return { ok: false, conflict: true, doc: current };
   const version = current.version + 1;
   doc.updatedAt = new Date().toISOString();
-  writeDoc_(doc, version);
+  xtWriteDoc_(doc, version);
   return { ok: true, version: version };
 }
 
@@ -143,29 +146,29 @@ function save_(doc, baseVersion) {
 // Import: read "Christmas <year>" tabs into years the app doesn't have yet.
 // ---------------------------------------------------------------------------
 
-function id_() {
+function xtId_() {
   return Utilities.getUuid().replace(/-/g, '').slice(0, 16);
 }
 
-function importTabs_() {
+function xtImportTabs_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const doc = readDoc_();
+  const doc = xtReadDoc_();
   const imported = [];
   ss.getSheets().forEach(sh => {
     const m = /^Christmas (\d{4})$/.exec(sh.getName());
     if (!m || doc.years[m[1]]) return;
-    const year = readTab_(sh);
+    const year = xtReadTab_(sh);
     if (!year) return;
     doc.years[m[1]] = year;
     imported.push(m[1]);
   });
   imported.sort();
-  if (imported.length) writeDoc_(doc, doc.version + 1);
-  return { ok: true, doc: readDoc_(), imported: imported };
+  if (imported.length) xtWriteDoc_(doc, doc.version + 1);
+  return { ok: true, doc: xtReadDoc_(), imported: imported };
 }
 
-/** Reads a formatted Christmas tab (the layout buildChristmas() and writeTab_() make). */
-function readTab_(sh) {
+/** Reads a formatted Christmas tab (the layout buildChristmas() and xtWriteTab_() make). */
+function xtReadTab_(sh) {
   if (sh.getLastRow() < 3) return null;
   const n = sh.getLastRow();
   const w = Math.min(sh.getMaxColumns(), 12);
@@ -190,13 +193,13 @@ function readTab_(sh) {
     for (let i = cashRow + 2; i < n; i++) {
       const a = T(i, 0);
       if (String(fx[i][1]).indexOf('=SUM(') === 0) {
-        group = { id: id_(), name: a };
+        group = { id: xtId_(), name: a };
         year.groups.push(group);
         continue;
       }
       if (!a || !group) continue;
       const note = T(i, 3);
-      const p = { id: id_(), groupId: group.id, name: a, amount: N(V(i, 1)), given: V(i, 2) === true };
+      const p = { id: xtId_(), groupId: group.id, name: a, amount: N(V(i, 1)), given: V(i, 2) === true };
       if (note) p.note = note;
       year.people.push(p);
     }
@@ -206,7 +209,7 @@ function readTab_(sh) {
       const who = T(i, 6);
       if (!who) continue;
       const g = {
-        id: id_(), recipient: who, gift: T(i, 7), price: N(V(i, 9)),
+        id: xtId_(), recipient: who, gift: T(i, 7), price: N(V(i, 9)),
         bought: V(i, 10) === true, given: V(i, 11) === true
       };
       const d = T(i, 8);
@@ -223,7 +226,7 @@ function readTab_(sh) {
       if (!name) continue;
       const paidCell = V(i, 9);
       year.others.push({
-        id: id_(), name: name, amount: N(V(i, 8)),
+        id: xtId_(), name: name, amount: N(V(i, 8)),
         // Older tabs have no Paid box: a year whose cash gifts are all given counts as paid.
         paid: typeof paidCell === 'boolean' ? paidCell : allGiven
       });
@@ -249,7 +252,7 @@ function readTab_(sh) {
 // Same look as before: cash gifts on the left, summary and personal gifts on the right.
 // ---------------------------------------------------------------------------
 
-function writeTab_(yearName, y) {
+function xtWriteTab_(yearName, y) {
   if (!/^\d{4}$/.test(yearName) || !y) throw new Error('Nothing to write.');
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const TAB = 'Christmas ' + yearName;

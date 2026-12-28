@@ -33,7 +33,7 @@ sample data.
 2. Click **+** next to Files, choose **Script**, and name it `ChristmasApp`. Paste in
    all of [`apps-script/Code.gs`](apps-script/Code.gs) and save. (Your existing
    `Christmas.gs` can stay as it is.)
-3. Choose **setup** in the function dropdown and click **Run**. Allow access when
+3. Choose **setupChristmasApp** in the function dropdown and click **Run**. Allow access when
    Google asks. Then open **View → Logs** (or the Execution log) and copy the
    **app key** shown there.
 4. Click **Deploy → New deployment**. Next to "Select type", click the gear and choose
@@ -48,7 +48,7 @@ sample data.
 
 > **Keep the URL and key private.** Treat them like a password. "Anyone" lets the
 > app reach the script without a Google sign-in, but the script refuses any request
-> that doesn't carry your key. If the key ever leaks, run `resetKey` in the script
+> that doesn't carry your key. If the key ever leaks, run `resetChristmasAppKey` in the script
 > editor and enter the new key on each device.
 
 **After you change `Code.gs`:** go to Deploy → Manage deployments → ✏️ → Version: **New
