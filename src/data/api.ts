@@ -62,7 +62,14 @@ async function call(c: Connection, body: Record<string, unknown>): Promise<Reply
       redirect: 'follow'
     })
   } catch {
-    throw new ApiError('Can’t reach your Google Sheet. Check your internet connection.', 'network')
+    // A browser hides the real reason, so name the usual ones. Offline is the
+    // only one that comes and goes; the rest need a fix in the deployment.
+    throw new ApiError(
+      navigator.onLine === false
+        ? 'You’re offline. Changes are kept and will sync when you’re back online.'
+        : 'Can’t reach your script. Open the Web App URL in a new tab: it should say “The Christmas Tracker backend is running.” If not, redeploy with Who has access: Anyone.',
+      'network'
+    )
   }
   let reply: Reply
   try {
