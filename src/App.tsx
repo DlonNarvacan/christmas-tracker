@@ -8,16 +8,26 @@ import { Cash } from './pages/Cash'
 import { Gifts } from './pages/Gifts'
 import { Others } from './pages/Others'
 import { Settings } from './pages/Settings'
+import { Reports } from './pages/Reports'
+import { People } from './pages/People'
+import { Planner } from './pages/Planner'
+import { LabelsPage } from './pages/LabelsPage'
+import { More } from './pages/More'
 
-export type Page = 'summary' | 'cash' | 'gifts' | 'others' | 'settings'
+export type Page = 'summary' | 'cash' | 'gifts' | 'others' | 'reports' | 'more' | 'people' | 'planner' | 'labels' | 'settings'
 
 const NAV: { id: Page; label: string; icon: string }[] = [
   { id: 'summary', label: 'Summary', icon: 'summary' },
   { id: 'cash', label: 'Cash', icon: 'cash' },
   { id: 'gifts', label: 'Gifts', icon: 'gift' },
   { id: 'others', label: 'Shares', icon: 'other' },
-  { id: 'settings', label: 'Settings', icon: 'settings' }
+  { id: 'reports', label: 'Reports', icon: 'report' },
+  { id: 'more', label: 'More', icon: 'more' }
 ]
+
+/** Pages reached from More; the More tab stays highlighted on them. */
+const UNDER_MORE: Page[] = ['people', 'planner', 'labels', 'settings']
+const ALL_PAGES: Page[] = ['summary', 'cash', 'gifts', 'others', 'reports', 'more', ...UNDER_MORE]
 
 const STATUS_TEXT = {
   local: 'Sample data',
@@ -28,15 +38,18 @@ const STATUS_TEXT = {
   error: 'Not saved'
 } as const
 
-function pageFromHash(): Page {
-  const h = location.hash.replace('#', '') as Page
-  return NAV.some(n => n.id === h) ? h : 'summary'
+function routeFromHash(): { page: Page; arg?: string } {
+  const [h, ...rest] = location.hash.replace('#', '').split('/')
+  const page = ALL_PAGES.includes(h as Page) ? (h as Page) : 'summary'
+  const arg = rest.length ? decodeURIComponent(rest.join('/')) : undefined
+  return { page, arg }
 }
 
 export function App() {
   const st = useStore()
   const t = useToast()
-  const [page, setPage] = useState<Page>(pageFromHash)
+  const [route, setRoute] = useState(routeFromHash)
+  const page = route.page
   const years = Object.keys(st.doc.years).sort().reverse()
   const [year, setYearState] = useState<string>(() => localStorage.getItem('xt.year') || years[0] || String(new Date().getFullYear()))
 
@@ -49,14 +62,14 @@ export function App() {
   const data = st.doc.years[activeYear] || emptyYear()
 
   useEffect(() => {
-    const onHash = () => setPage(pageFromHash())
+    const onHash = () => setRoute(routeFromHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  const go = (p: Page) => {
-    location.hash = p
-    setPage(p)
+  const go = (p: Page, arg?: string) => {
+    location.hash = arg ? `${p}/${encodeURIComponent(arg)}` : p
+    setRoute({ page: p, arg })
     window.scrollTo({ top: 0 })
   }
 
@@ -77,7 +90,11 @@ export function App() {
           Christmas
         </div>
         {NAV.map(n => (
-          <button key={n.id} aria-current={page === n.id ? 'page' : undefined} onClick={() => go(n.id)}>
+          <button
+            key={n.id}
+            aria-current={page === n.id || (n.id === 'more' && UNDER_MORE.includes(page)) ? 'page' : undefined}
+            onClick={() => go(n.id)}
+          >
             <Icon name={n.icon} />
             {n.label}
           </button>
@@ -119,9 +136,14 @@ export function App() {
             </div>
           )}
           {page === 'summary' && <Summary year={activeYear} data={data} go={go} onStart={startYear} />}
-          {page === 'cash' && <Cash year={activeYear} data={data} />}
+          {page === 'cash' && <Cash year={activeYear} data={data} openPerson={n => go('people', n)} />}
           {page === 'gifts' && <Gifts year={activeYear} data={data} />}
           {page === 'others' && <Others year={activeYear} data={data} />}
+          {page === 'reports' && <Reports doc={st.doc} year={activeYear} data={data} />}
+          {page === 'more' && <More go={go} />}
+          {page === 'people' && <People doc={st.doc} name={route.arg} open={n => go('people', n)} />}
+          {page === 'planner' && <Planner year={activeYear} data={data} />}
+          {page === 'labels' && <LabelsPage year={activeYear} data={data} />}
           {page === 'settings' && <Settings year={activeYear} data={data} setYear={setYear} />}
         </main>
       </div>

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { type Doc, type Op, type Year, applyOp } from './model'
+import { type Doc, type Op, type Profile, type Year, applyOp } from './model'
 import { ApiError, getConnection, loadDoc, saveDoc } from './api'
 import { sampleDoc } from './sample'
 
@@ -46,7 +46,8 @@ let queue: Op[] = read<Op[]>(QUEUE_KEY, [])
 let base: number = read<number>(BASE_KEY, 0)
 let state: State = { doc, status: getConnection() ? 'loading' : 'local', canUndo: false }
 const listeners = new Set<() => void>()
-const undoStack: { year: string; before: Year | undefined }[] = []
+type UndoEntry = { year: string; before: Year | undefined } | { profiles: Record<string, Profile> | undefined }
+const undoStack: UndoEntry[] = []
 
 function persist(): void {
   localStorage.setItem(DOC_KEY, JSON.stringify(doc))
@@ -130,7 +131,10 @@ export async function refresh(): Promise<void> {
 }
 
 export function dispatch(op: Op, undoable = true): void {
-  if (undoable && 'year' in op) {
+  if (undoable && (op.t === 'setProfile' || op.t === 'setProfiles')) {
+    undoStack.push({ profiles: doc.profiles })
+    if (undoStack.length > 30) undoStack.shift()
+  } else if (undoable && 'year' in op) {
     undoStack.push({ year: op.year, before: doc.years[op.year] })
     if (undoStack.length > 30) undoStack.shift()
   }
@@ -149,6 +153,7 @@ export function dispatch(op: Op, undoable = true): void {
 export function undo(): void {
   const last = undoStack.pop()
   if (!last) return
+  if ('profiles' in last) return dispatch({ t: 'setProfiles', profiles: last.profiles }, false)
   dispatch(
     last.before ? { t: 'setYear', year: last.year, data: last.before } : { t: 'removeYear', year: last.year },
     false

@@ -13,6 +13,7 @@
     "@fontsource-variable/fraunces": "^6.0.2",
     "@fontsource-variable/inter": "^6.0.1",
     "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "html-to-image": "^2.3.68",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

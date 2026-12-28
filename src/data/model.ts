@@ -64,6 +64,15 @@ export interface Year {
    * total, and as given once every gift is given.
    */
   giftsExtra?: number
+  /** Planned spend for the whole year (cash + gifts + shares); 0 or absent means none. */
+  budget?: number
+}
+
+/** What you know about a person, kept across years (matched by name). */
+export interface Profile {
+  sizes?: string
+  ideas?: string
+  notes?: string
 }
 
 export interface Doc {
@@ -71,6 +80,8 @@ export interface Doc {
   version: number
   updatedAt?: string
   years: Record<string, Year>
+  /** Sizes, gift ideas and notes per person, keyed by name. */
+  profiles?: Record<string, Profile>
 }
 
 export type Op =
@@ -90,6 +101,9 @@ export type Op =
   | { t: 'updateGift'; year: string; id: Id; patch: Partial<Omit<Gift, 'id'>> }
   | { t: 'removeGift'; year: string; id: Id }
   | { t: 'setGiftsExtra'; year: string; amount: number }
+  | { t: 'setYearBudget'; year: string; amount: number }
+  | { t: 'setProfile'; name: string; profile: Profile }
+  | { t: 'setProfiles'; profiles: Record<string, Profile> | undefined }
   | { t: 'addOther'; year: string; other: Other }
   | { t: 'updateOther'; year: string; id: Id; patch: Partial<Omit<Other, 'id'>> }
   | { t: 'removeOther'; year: string; id: Id }
@@ -130,6 +144,14 @@ export function applyOp(doc: Doc, op: Op): Doc {
     years[op.year] = op.data
     return { ...doc, years }
   }
+  if (op.t === 'setProfile') {
+    const profiles = { ...(doc.profiles || {}) }
+    const p = op.profile
+    if (p.sizes?.trim() || p.ideas?.trim() || p.notes?.trim()) profiles[op.name] = p
+    else delete profiles[op.name]
+    return { ...doc, profiles }
+  }
+  if (op.t === 'setProfiles') return { ...doc, profiles: op.profiles }
   if (op.t === 'removeYear') {
     delete years[op.year]
     return { ...doc, years }
@@ -181,6 +203,9 @@ export function applyOp(doc: Doc, op: Op): Doc {
     case 'removeGift':
       n = { ...y, gifts: y.gifts.filter(g => g.id !== op.id) }
       break
+    case 'setYearBudget':
+      n = { ...y, budget: op.amount > 0 ? op.amount : undefined }
+      break
     case 'setGiftsExtra':
       n = { ...y, giftsExtra: op.amount > 0 ? op.amount : undefined }
       break
@@ -212,7 +237,8 @@ export function carryOver(y: Year): Year {
       note: p.note
     })),
     gifts: y.gifts.map(g => ({ id: newId(), recipient: g.recipient, gift: '', price: 0, bought: false, given: false })),
-    others: y.others.map(o => ({ id: newId(), name: o.name, amount: o.amount, paid: false, note: o.note }))
+    others: y.others.map(o => ({ id: newId(), name: o.name, amount: o.amount, paid: false, note: o.note })),
+    budget: y.budget
   }
 }
 
@@ -229,6 +255,9 @@ export interface GroupTotals {
   /** People with an amount above ₱0. */
   counted: number
   givenCount: number
+  budget: number
+  /** Planned minus budget; positive means over budget. 0 when there is no budget. */
+  over: number
 }
 
 export interface Totals {
@@ -268,7 +297,9 @@ export function totals(y: Year): Totals {
       left: total - given,
       people: ps.length,
       counted: counted.length,
-      givenCount: counted.filter(p => p.given).length
+      givenCount: counted.filter(p => p.given).length,
+      budget: num(group.budget),
+      over: num(group.budget) ? total - num(group.budget) : 0
     }
   })
   const cash = groups.reduce((s, g) => s + g.total, 0)
@@ -315,4 +346,152 @@ export function daysToChristmas(year: number, today = new Date()): number {
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate())
   const xmas = new Date(year, 11, 25)
   return Math.round((xmas.getTime() - start.getTime()) / 86400000)
+}
+
+// ---------------------------------------------------------------------------
+// Reports
+// ---------------------------------------------------------------------------
+
+export interface YearRow {
+  year: string
+  cash: number
+  gifts: number
+  others: number
+  grand: number
+  budget: number
+  people: number
+}
+
+/** One row per year, oldest first, for year-vs-year comparisons. */
+export function yearRows(doc: Doc): YearRow[] {
+  return Object.keys(doc.years)
+    .sort()
+    .map(year => {
+      const y = doc.years[year]
+      const t = totals(y)
+      return { year, cash: t.cash, gifts: t.gifts, others: t.others, grand: t.grand, budget: num(y.budget), people: t.cashCount }
+    })
+}
+
+/** Group totals for every year, matched by group name. */
+export function groupsByYear(doc: Doc): { name: string; byYear: Record<string, number> }[] {
+  const out = new Map<string, Record<string, number>>()
+  for (const [year, y] of Object.entries(doc.years)) {
+    for (const g of totals(y).groups) {
+      const row = out.get(g.group.name) || {}
+      row[year] = g.total
+      out.set(g.group.name, row)
+    }
+  }
+  return Array.from(out, ([name, byYear]) => ({ name, byYear }))
+}
+
+export interface TimelinePoint {
+  /** Local day, YYYY-MM-DD. */
+  day: string
+  amount: number
+  cumulative: number
+  items: string[]
+}
+
+/**
+ * When money went out: cash given, gifts given, shares paid — by the day each
+ * box was ticked. Ticks imported from the sheet have no date and are counted
+ * in `undated` instead.
+ */
+export function timeline(y: Year): { points: TimelinePoint[]; undated: number; undatedCount: number } {
+  const events: { at: string; amount: number; label: string }[] = []
+  let undated = 0
+  let undatedCount = 0
+  const add = (at: string | undefined, amount: number, label: string) => {
+    if (!amount) return
+    if (at) events.push({ at, amount, label })
+    else {
+      undated += amount
+      undatedCount++
+    }
+  }
+  y.people.forEach(p => p.given && add(p.givenAt, num(p.amount), p.name))
+  y.gifts.forEach(g => g.given && add(g.givenAt, num(g.price), `Gift for ${g.recipient}`))
+  y.others.forEach(o => o.paid && add(o.paidAt, num(o.amount), o.name))
+  const byDay = new Map<string, { amount: number; items: string[] }>()
+  for (const e of events) {
+    const d = new Date(e.at)
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const row = byDay.get(day) || { amount: 0, items: [] }
+    row.amount += e.amount
+    row.items.push(e.label)
+    byDay.set(day, row)
+  }
+  let cumulative = 0
+  const points = Array.from(byDay)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, r]) => {
+      cumulative += r.amount
+      return { day, amount: r.amount, cumulative, items: r.items }
+    })
+  return { points, undated, undatedCount }
+}
+
+export interface PersonYear {
+  year: string
+  cash?: { amount: number; given: boolean; group: string }
+  gifts: { gift: string; details?: string; price: number; given: boolean }[]
+}
+
+/** Every name that appears anywhere (cash or gifts), A–Z. */
+export function allNames(doc: Doc): string[] {
+  const names = new Set<string>()
+  for (const y of Object.values(doc.years)) {
+    y.people.forEach(p => names.add(p.name))
+    y.gifts.forEach(g => names.add(g.recipient))
+  }
+  Object.keys(doc.profiles || {}).forEach(n => names.add(n))
+  return Array.from(names).sort((a, b) => a.localeCompare(b))
+}
+
+/** One person's cash and gifts across all years, newest first. */
+export function personHistory(doc: Doc, name: string): PersonYear[] {
+  const key = name.trim().toLowerCase()
+  return Object.keys(doc.years)
+    .sort()
+    .reverse()
+    .map(year => {
+      const y = doc.years[year]
+      const p = y.people.find(x => x.name.trim().toLowerCase() === key)
+      const group = p ? y.groups.find(g => g.id === p.groupId)?.name || '' : ''
+      return {
+        year,
+        cash: p ? { amount: num(p.amount), given: p.given, group } : undefined,
+        gifts: y.gifts
+          .filter(g => g.recipient.trim().toLowerCase() === key)
+          .map(g => ({ gift: g.gift, details: g.details, price: num(g.price), given: g.given }))
+      }
+    })
+    .filter(r => r.cash || r.gifts.length)
+}
+
+// ---------------------------------------------------------------------------
+// Cash withdrawal planner
+// ---------------------------------------------------------------------------
+
+/** Philippine bills and coins, largest first. */
+export const DENOMINATIONS = [1000, 500, 200, 100, 50, 20, 10, 5, 1] as const
+
+/**
+ * Splits an amount into the fewest bills, using only the denominations
+ * allowed. ₱1 coins are always allowed so every amount can be made.
+ */
+export function breakdown(amount: number, allowed: readonly number[]): Map<number, number> {
+  const out = new Map<number, number>()
+  let left = Math.round(amount)
+  const use = DENOMINATIONS.filter(d => d === 1 || allowed.includes(d))
+  for (const d of use) {
+    const n = Math.floor(left / d)
+    if (n > 0) {
+      out.set(d, n)
+      left -= n * d
+    }
+  }
+  return out
 }

@@ -9,7 +9,7 @@ type Editing =
   | { kind: 'group'; group: Group; isNew: boolean }
   | null
 
-export function Cash({ year, data }: { year: string; data: Year }) {
+export function Cash({ year, data, openPerson }: { year: string; data: Year; openPerson: (name: string) => void }) {
   const [q, setQ] = useState('')
   const [closed, setClosed] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<Editing>(null)
@@ -86,6 +86,12 @@ export function Cash({ year, data }: { year: string; data: Year }) {
                 <h2>{g.group.name}</h2>
                 <span className="muted" style={{ fontSize: 12.5 }}>
                   {g.givenCount} of {g.counted} given{g.left ? ` · ${peso(g.left)} left` : ''}
+                  {g.budget ? (
+                    <span className={g.over > 0 ? 'neg' : ''}>
+                      {' · '}
+                      {g.over > 0 ? `▲ ${peso(g.over)} over budget` : `budget ${peso(g.budget)}`}
+                    </span>
+                  ) : null}
                 </span>
               </div>
               <span className="amt num" style={{ fontWeight: 650, fontSize: 16 }}>
@@ -162,6 +168,7 @@ export function Cash({ year, data }: { year: string; data: Year }) {
           isNew={editing.isNew}
           onClose={() => setEditing(null)}
           onAddAnother={groupId => addPerson(groupId)}
+          openPerson={openPerson}
         />
       )}
       {editing?.kind === 'group' && (
@@ -177,7 +184,8 @@ function PersonSheet({
   person,
   isNew,
   onClose,
-  onAddAnother
+  onAddAnother,
+  openPerson
 }: {
   year: string
   data: Year
@@ -185,6 +193,7 @@ function PersonSheet({
   isNew: boolean
   onClose: () => void
   onAddAnother: (groupId: string) => void
+  openPerson: (name: string) => void
 }) {
   const [p, setP] = useState(person)
   const save = (another: boolean) => {
@@ -222,6 +231,11 @@ function PersonSheet({
           </select>
         </label>
         <TextInput label="Note (optional)" value={p.note || ''} onChange={note => setP({ ...p, note })} />
+        {!isNew && (
+          <button type="button" className="btn ghost" style={{ justifyContent: 'flex-start' }} onClick={() => { onClose(); openPerson(person.name) }}>
+            <Icon name="people" /> History, sizes &amp; gift ideas
+          </button>
+        )}
         {!isNew && (
           <div className="row">
             <span className="muted" style={{ flex: 1, fontSize: 13 }}>
@@ -276,6 +290,7 @@ function GroupSheet({
   onClose: () => void
 }) {
   const [name, setName] = useState(group.name)
+  const [budget, setBudget] = useState(group.budget || 0)
   const count = data.people.filter(p => p.groupId === group.id).length
   return (
     <Sheet title={isNew ? 'Add group' : 'Edit group'} onClose={onClose}>
@@ -285,12 +300,14 @@ function GroupSheet({
           e.preventDefault()
           const n = name.trim()
           if (!n) return toast('Type a group name first')
-          if (isNew) dispatch({ t: 'addGroup', year, group: { ...group, name: n } })
-          else dispatch({ t: 'updateGroup', year, id: group.id, patch: { name: n } })
+          const b = budget > 0 ? budget : undefined
+          if (isNew) dispatch({ t: 'addGroup', year, group: { ...group, name: n, budget: b } })
+          else dispatch({ t: 'updateGroup', year, id: group.id, patch: { name: n, budget: b } })
           onClose()
         }}
       >
         <TextInput label="Group name" value={name} onChange={setName} placeholder="e.g. Godchildren" />
+        <MoneyInput label="Budget (₱, optional)" value={group.budget || 0} onChange={setBudget} />
         <div className="sheet-actions">
           {!isNew ? (
             <button

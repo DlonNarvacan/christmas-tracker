@@ -86,6 +86,11 @@ export function Summary({
             )}
           </div>
           <div className="hero-number">{peso(t.grand)}</div>
+          {data.budget ? (
+            <button className={'chip ' + (t.grand > data.budget ? 'neg' : 'pos')} style={{ border: 0, marginTop: 4 }} onClick={() => go('reports')}>
+              {t.grand > data.budget ? `▲ ${peso(t.grand - data.budget)} over your ${peso(data.budget)} budget` : `✓ ${peso(data.budget - t.grand)} left of ${peso(data.budget)} budget`}
+            </button>
+          ) : null}
           <div className="stat-row">
             <div className="stat">
               <div className="v pos">{peso(t.done)}</div>
@@ -200,6 +205,11 @@ export function Summary({
                     </span>
                     <span className={g.left ? '' : 'pos'}>{g.left ? `${peso(g.left)} left` : 'Done'}</span>
                   </div>
+                  {g.budget ? (
+                    <div className={'budget-line' + (g.over > 0 ? ' neg' : '')}>
+                      {g.over > 0 ? `▲ ${peso(g.over)} over the ${peso(g.budget)} budget` : `✓ within the ${peso(g.budget)} budget`}
+                    </div>
+                  ) : null}
                 </button>
               )
             })}
